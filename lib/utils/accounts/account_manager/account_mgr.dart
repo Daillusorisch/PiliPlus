@@ -73,7 +73,11 @@ class AccountManager extends Interceptor {
         if (!account.accessKey.isNullOrEmpty) {
           dataPtr['access_key'] = account.accessKey!;
         }
-        AppSign.appSign(dataPtr..remove('sign'));
+        AppSign.appSign(
+          dataPtr..remove('sign'),
+          appkey: options.extra['appkey'] as String?,
+          appsec: options.extra['appsec'] as String?,
+        );
         // if (kDebugMode) debugPrint(dataPtr.toString());
       }
       return handler.next(options);

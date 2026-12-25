@@ -7,6 +7,8 @@ import 'package:PiliPlus/utils/parse_string.dart';
 class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
   int? get id => aid;
   String? talkBack;
+  int? idx;
+  int? topIdx;
 
   String? cardType;
   ThreePoint? threePoint;
@@ -22,6 +24,8 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
     //duration = json['cover_right_text'];
     title = json['title'];
     goto = json['card_goto'];
+    // 官方新版 feed 会把普通视频包装成 inline_av_v2 大卡片，实际仍是视频。
+    if (goto == 'inline_av_v2') goto = 'av';
     owner = RcmdOwner.fromJson(json, goto);
     rcmdReason = json['rcmd_reason'];
     if (rcmdReason == '竖屏') rcmdReason = null;
@@ -38,6 +42,8 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
     if (isFollowed) rcmdReason = null;
 
     param = int.parse(json['param']);
+    final rawIdx = json['idx'];
+    idx = rawIdx is int ? rawIdx : int.tryParse(rawIdx?.toString() ?? '');
     uri = json['uri'];
     talkBack = json['talk_back'];
 

@@ -2,7 +2,9 @@ import 'package:PiliPlus/models/common/enum_with_label.dart';
 
 /// 首页推荐来源
 ///
-/// - [app]：官方 App 端推荐接口（`/x/v2/feed/index`）
+/// - [app]：官方 App 端推荐接口（`/x/v2/feed/index`），按哔哩哔哩官方
+///   Android 9.25.0 客户端的参数、请求头与签名身份复刻；刷新/加载更多
+///   分别使用 PegasusFlush 0/6/8，idx 取当前列表首卡。
 /// - [web]：主页 Web 端推荐接口（`/x/web-interface/wbi/index/top/feed/rcmd`）
 /// - [desktop]：与 Web 端同一个公开网页接口，改用哔哩哔哩官方 Windows
 ///   客户端首页实际发送的参数组合（`plat=1`、`feed_version=V1`、

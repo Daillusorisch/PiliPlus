@@ -26,6 +26,16 @@ abstract final class Constants {
   static const String statisticsApp =
       '{"appId":1,"platform":3,"version":"8.43.0","abtest":""}';
 
+  // 官方 Android 客户端身份（来自哔哩哔哩 Android 9.25.0 安装包分析）。
+  // 推荐流的 /x/v2/feed/index 使用下表的版本与 Android appkey 组合；
+  // 全局 appKey/appSec 保持不变，避免影响仍然依赖原身份组合的登录等接口。
+  static const String appVersionName = '9.25.0';
+  static const int appVersionCode = 9250300;
+  static const int appInternalVersionCode = 9250310;
+  static const String appChannel = 'bili';
+  static const String androidAppKey = '1d8b6e7d45233436';
+  static const String androidAppSec = '560c52ccd288fed045859ed18bffd973';
+
   static const baseHeaders = {
     // 'referer': HttpString.baseUrl,
     'env': 'prod',

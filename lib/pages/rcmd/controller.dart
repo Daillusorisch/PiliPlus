@@ -16,6 +16,12 @@ class RcmdController extends CommonListController with RefreshImplMixin {
   int? lastRefreshAt;
   late bool savedRcmdTip = Pref.savedRcmdTip;
 
+  // App 源专用状态：idx 是请求游标（官方取当前列表首卡的 idx），
+  // flush 为官方 PegasusFlush 值（0 首次进入 / 6 下拉刷新 / 8 加载更多）。
+  int _appIdx = 0;
+  int _appFlush = 0;
+  bool _appReset = false;
+
   @override
   bool get isEnd => false;
 
@@ -23,13 +29,16 @@ class RcmdController extends CommonListController with RefreshImplMixin {
   void onInit() {
     super.onInit();
     page = 0;
+    _appIdx = 0;
+    _appFlush = 0;
+    _appReset = false;
     queryData();
   }
 
   @override
   Future<LoadingState> customGetData() {
     return switch (rcmdSource) {
-      RcmdSource.app => VideoHttp.rcmdVideoListApp(freshIdx: page),
+      RcmdSource.app => _queryAppRcmd(),
       // 桌面端：与官方 Windows 客户端一致，每次请求 30 条
       RcmdSource.desktop => VideoHttp.rcmdVideoList(
         freshIdx: page,
@@ -38,6 +47,28 @@ class RcmdController extends CommonListController with RefreshImplMixin {
       ),
       RcmdSource.web => VideoHttp.rcmdVideoList(freshIdx: page, ps: 20),
     };
+  }
+
+  Future<LoadingState> _queryAppRcmd() async {
+    final res = await VideoHttp.rcmdVideoListApp(
+      idx: _appIdx,
+      flush: _appFlush,
+    );
+    if (_appFlush != 8) {
+      if (res case Success(:final response)
+          when response != null && response.isNotEmpty) {
+        _appIdx = response.first.topIdx ?? response.first.idx ?? _appIdx;
+      }
+    }
+    return res;
+  }
+
+  @override
+  Future<void> queryData([bool isRefresh = true]) {
+    if (!isRefresh && rcmdSource == RcmdSource.app) {
+      _appFlush = 8;
+    }
+    return super.queryData(isRefresh);
   }
 
   @override
@@ -65,9 +96,21 @@ class RcmdController extends CommonListController with RefreshImplMixin {
 
   @override
   Future<void> onRefresh() {
+    if (rcmdSource == RcmdSource.app) {
+      _appFlush = _appReset ? 0 : 6;
+    }
+    _appReset = false;
     page = 0;
     isEnd = false;
     return queryData();
+  }
+
+  @override
+  Future<void> onReload() {
+    _appReset = true;
+    _appIdx = 0;
+    _appFlush = 0;
+    return super.onReload();
   }
 
   void toTopAndRefresh() {

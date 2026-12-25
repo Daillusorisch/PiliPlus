@@ -6,9 +6,11 @@ import 'package:crypto/crypto.dart' show md5;
 abstract final class AppSign {
   static void appSign(
     Map<String, dynamic> params, {
-    String appkey = Constants.appKey,
-    String appsec = Constants.appSec,
+    String? appkey,
+    String? appsec,
   }) {
+    appkey ??= Constants.appKey;
+    appsec ??= Constants.appSec;
     // retry error
     // assert(
     //   params['appkey'] == null,

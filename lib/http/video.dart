@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
@@ -39,6 +41,8 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/subtitle_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:protobuf/protobuf.dart';
@@ -133,67 +137,223 @@ abstract final class VideoHttp {
     return false;
   }
 
-  // 添加额外的loginState变量模拟未登录状态
+  // 首页推荐（App 源）对齐哔哩哔哩官方 Android 客户端 9.25.0 的
+  // /x/v2/feed/index 请求。
+  //
+  // 官方请求由 Retrofit 接口（mw9）、IndexParamInterceptor（pgx0/iuf）、
+  // 播放器预载参数（ListPlayerPreloadUtilKt/kp32）和
+  // DefaultRequestInterceptor 共同拼接。这里复刻其中可静态复现的参数与
+  // 请求头，不伪造设备指纹；`ad_extra` 由官方 native 广告 SDK 按会话生成，
+  // 无法静态复刻，缺省不影响接口返回。
+  //
+  // `idx` 使用当前推荐列表首卡的 idx；`flush` 取 0/6/8，分别对应首次进入、
+  // 下拉刷新、上滑加载更多。
+  static String? _feedDeviceNameCache;
+  static String? _feedOsVersionCache;
+
+  static Future<String> _feedDeviceName() async {
+    if (_feedDeviceNameCache case final name?) return name;
+    try {
+      if (Platform.isAndroid) {
+        final name = (await DeviceInfoPlugin().androidInfo).model;
+        _feedDeviceNameCache = name;
+        return name;
+      }
+      if (Platform.isIOS) {
+        final name = (await DeviceInfoPlugin().iosInfo).utsname.machine;
+        _feedDeviceNameCache = name;
+        return name;
+      }
+    } catch (_) {}
+    _feedDeviceNameCache = 'android';
+    return 'android';
+  }
+
+  static Future<String> _feedOsVersion() async {
+    if (_feedOsVersionCache case final version?) return version;
+    try {
+      if (Platform.isAndroid) {
+        final version = (await DeviceInfoPlugin().androidInfo).version.release;
+        _feedOsVersionCache = version;
+        return version;
+      }
+      if (Platform.isIOS) {
+        final version = (await DeviceInfoPlugin().iosInfo).systemVersion;
+        _feedOsVersionCache = version;
+        return version;
+      }
+    } catch (_) {}
+    _feedOsVersionCache = '15';
+    return '15';
+  }
+
+  /// 官方 `c_locale` / `s_locale` 形如 `zh-Hans_CN`。
+  static String _feedLocale(Locale locale) {
+    final language = locale.languageCode;
+    var script = locale.scriptCode;
+    final country = locale.countryCode;
+    if (language == 'zh' && (script == null || script.isEmpty)) {
+      script = const {'TW', 'HK', 'MO'}.contains(country) ? 'Hant' : 'Hans';
+    }
+    return [
+      language,
+      if (script != null && script.isNotEmpty) script,
+      if (country != null && country.isNotEmpty) country,
+    ].join('_');
+  }
+
+  static Future<String> _feedNetwork() async {
+    try {
+      final result = await Connectivity().checkConnectivity();
+      if (result.contains(ConnectivityResult.wifi) ||
+          result.contains(ConnectivityResult.ethernet)) {
+        return 'wifi';
+      }
+      if (result.contains(ConnectivityResult.mobile)) {
+        return 'mobile';
+      }
+    } catch (_) {}
+    return 'wifi';
+  }
+
+  static final String _feedSessionId =
+      Utils.random.nextInt(0xFFFFFFFF).toRadixString(16).padLeft(8, '0');
+
+  static bool _feedFirstRequest = true;
+
   static Future<LoadingState<List<RcmdVideoItemAppModel>>> rcmdVideoListApp({
-    required int freshIdx,
+    required int idx,
+    required int flush,
   }) async {
-    final params = {
-      'build': 8430300,
-      'c_locale': 'zh_CN',
-      'channel': 'master',
+    final recommendAccount = Accounts.get(.recommend);
+    final deviceName = await _feedDeviceName();
+    final osVersion = await _feedOsVersion();
+    final locale = _feedLocale(PlatformDispatcher.instance.locale);
+    final network = await _feedNetwork();
+    final uaNetwork = switch (network) {
+      'wifi' => '2',
+      'mobile' => '1',
+      _ => '0',
+    };
+    final playerNet = network == 'mobile' ? 2 : 1;
+    final userAgent =
+        'Mozilla/5.0 BiliDroid/${Constants.appVersionName} '
+        '(bbcallen@gmail.com)'
+        ' os/android model/$deviceName mobi_app/android'
+        ' build/${Constants.appVersionCode} channel/${Constants.appChannel}'
+        ' innerVer/${Constants.appInternalVersionCode} osVer/$osVersion'
+        ' network/$uaNetwork';
+    final openEvent = _feedFirstRequest ? 'cold' : '';
+    var shortEdge = 1080;
+    var longEdge = 2400;
+    try {
+      // 官方 kp32 取 Display#getRealMetrics 的物理像素短边/长边。
+      final size = PlatformDispatcher.instance.views.first.physicalSize;
+      shortEdge = size.shortestSide.round();
+      longEdge = size.longestSide.round();
+    } catch (_) {}
+    final statistics = jsonEncode({
+      'appId': 1,
+      'platform': 3,
+      'version': Constants.appVersionName,
+      'abtest': '',
+    });
+    final playerExtraContent = jsonEncode({
+      'long_edge': '$longEdge',
+      'short_edge': '$shortEdge',
+      'cur_language': '',
+    });
+    final params = <String, Object>{
+      // mw9 的 Retrofit 查询参数
+      'idx': idx,
+      'pull': flush == 8 ? 'false' : 'true',
+      'login_event': recommendAccount.isLogin ? 2 : 1,
+      'open_event': openEvent,
+      'flush': flush,
+      'interest_id': 0,
+      'splash_creative_id': 0,
+      'window_size_type': 1,
+      'raw_window_size_type': 1,
+      // 官方默认的客户端与设备参数
+      'build': Constants.appVersionCode,
+      'c_locale': locale,
+      'channel': Constants.appChannel,
       'column': 2,
-      'device': 'phone',
-      'device_name': 'android',
+      'device_name': deviceName,
       'device_type': 0,
       'disable_rcmd': 0,
-      'flush': 8,
-      'fnval': 976,
+      'fnval': 272,
       'fnver': 0,
-      'force_host': 2, //使用https
-      'fourk': 1,
-      'guidance': 1,
-      'https_url_req': 1,
-      'idx': freshIdx,
-      'mobi_app': 'android_i',
-      'network': 'wifi',
+      'force_host': 0,
+      'fourk': 0,
+      'guidance': 0,
+      'https_url_req': 0,
+      'mobi_app': 'android',
+      'network': network,
       'platform': 'android',
-      'player_net': 1,
-      'pull': freshIdx == 0 ? 'true' : 'false',
+      'player_net': playerNet,
       'qn': 32,
       'recsys_mode': 0,
-      's_locale': 'zh_CN',
-      'splash_id': '',
-      'statistics': Constants.statisticsApp,
-      'voice_balance': 0,
+      's_locale': locale,
+      'statistics': statistics,
+      'voice_balance': 1,
+      // ListPlayerPreloadUtilKt / kp32 注入的播放器预载参数
+      'soft_fnval': 0,
+      'client_attr': 0,
+      'qn_policy': 1,
+      'player_extra_content': playerExtraContent,
+      // IndexParamInterceptor（pgx0 / iuf.x）注入的页面状态参数
+      'autoplay_card': 11,
+      'inline_sound': 2,
+      'inline_sound_cold_state': 2,
+      'auto_refresh_state': 1,
+      'inline_danmu': 2,
+      'column_timestamp': 0,
+      'autoplay_timestamp': 0,
+      'video_mode': 1,
     };
     final res = await Request().get(
       Api.recommendListApp,
       queryParameters: params,
       options: Options(
         headers: {
-          'buvid': Accounts.get(.recommend).buvid,
+          'buvid': recommendAccount.buvid,
           'fp_local': '1111111111111111111111111111111111111111111111111111111111111111',
           'fp_remote': '1111111111111111111111111111111111111111111111111111111111111111',
-          'session_id': '11111111',
+          'session_id': _feedSessionId,
           'env': 'prod',
-          'app-key': 'android_hd',
-          'User-Agent': Constants.userAgent,
+          'app-key': 'android64',
+          'User-Agent': userAgent,
           'x-bili-trace-id': Constants.traceId,
           'x-bili-aurora-eid': '',
           'x-bili-aurora-zone': '',
           'bili-http-engine': 'cronet',
         },
+        extra: {
+          // 推荐流按官方 Android 客户端的 appkey/appsec 组合签名
+          'appkey': Constants.androidAppKey,
+          'appsec': Constants.androidAppSec,
+        },
       ),
     );
     if (res.data['code'] == 0) {
+      _feedFirstRequest = false;
       final list = <RcmdVideoItemAppModel>[];
+      int? pageTopIdx;
       for (final i in res.data['data']['items']) {
+        final rawIdx = i['idx'];
+        if (pageTopIdx == null && rawIdx != null) {
+          pageTopIdx = rawIdx is int ? rawIdx : int.tryParse('$rawIdx');
+        }
         // 屏蔽推广和拉黑用户
         if (_filterAppRcmd(i)) continue;
         final videoItem = RcmdVideoItemAppModel.fromJson(i);
         if (!RecommendFilter.filterWithExempt(videoItem)) {
           list.add(videoItem);
         }
+      }
+      if (pageTopIdx != null && list.isNotEmpty) {
+        list.first.topIdx = pageTopIdx;
       }
       return Success(list);
     } else {
