@@ -28,7 +28,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.piliplus"
+        // Fork builds use a distinct application id so they can coexist with upstream PiliPlus.
+        applicationId = "com.daillusorisch.piliplus"
         minSdk = flutter.minSdkVersion
         targetSdk = 37
         versionCode = flutter.versionCode
