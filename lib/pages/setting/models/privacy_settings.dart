@@ -5,8 +5,10 @@ import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/accounts/api_type.dart';
+import 'package:PiliPlus/utils/buvid_import.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide StatefulBuilder;
 
@@ -70,7 +72,7 @@ Widget _getAccountDetail(BuildContext context) {
 void _showBuvidDialog(BuildContext context, VoidCallback setState) {
   final filter = [
     FilteringTextInputFormatter.allow(
-      RegExp(r"[a-z\d\-_]+", caseSensitive: false),
+      RegExp(r"[a-zA-Z\d+/=_\-]+"),
     ),
   ];
   final controllers = [
@@ -93,35 +95,66 @@ void _showBuvidDialog(BuildContext context, VoidCallback setState) {
           }
           controllers.clear();
         },
-        builder: (context, _) => AlertDialog(
+        builder: (context, setDialogState) => AlertDialog(
           title: const Text('buvid'),
           content: SingleChildScrollView(
             child: Column(
               spacing: 8,
               mainAxisSize: .min,
-              children: controllers
-                  .map(
-                    (i) => TextField(
-                      controller: i.$2,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        labelText: 'mid: ${i.$1.mid}',
-                        labelStyle: theme.textTheme.titleMedium,
-                        suffixIcon: IconButton(
-                          onPressed: () =>
-                              i.$2.text = LoginUtils.generateBuvid(),
-                          iconSize: 24,
-                          tooltip: '随机',
-                          icon: const Icon(Icons.casino_outlined),
-                        ),
+              children: [
+                Text(
+                  '官方 App 设置 → 关于哔哩哔哩 → 网络诊断 → 开始诊断 → 复制诊断结果，'
+                  '再点下方「从剪贴板填入」。只读取诊断文本里的 Buvid 行。',
+                  style: theme.textTheme.bodySmall,
+                ),
+                ...controllers.map(
+                  (i) => TextField(
+                    controller: i.$2,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: 'mid: ${i.$1.mid}',
+                      labelStyle: theme.textTheme.titleMedium,
+                      suffixIcon: IconButton(
+                        onPressed: () => i.$2.text = LoginUtils.generateBuvid(),
+                        iconSize: 24,
+                        tooltip: '随机',
+                        icon: const Icon(Icons.casino_outlined),
                       ),
-                      inputFormatters: filter,
                     ),
-                  )
-                  .toList(),
+                    inputFormatters: filter,
+                  ),
+                ),
+              ],
             ),
           ),
           actions: [
+            TextButton(
+              onPressed: () async {
+                final data = await Clipboard.getData(Clipboard.kTextPlain);
+                final buvid = BuvidImport.parse(data?.text ?? '');
+                if (buvid == null) {
+                  SmartDialog.showToast('未在剪贴板中找到诊断文本里的 Buvid');
+                  return;
+                }
+                final recommend = Accounts.get(AccountType.recommend);
+                (Account, TextEditingController)? entry;
+                for (final item in controllers) {
+                  if (item.$1.mid == recommend.mid &&
+                      item.$1.isLogin == recommend.isLogin) {
+                    entry = item;
+                    break;
+                  }
+                }
+                if (entry == null) {
+                  SmartDialog.showToast('未找到当前推荐账号对应的输入框');
+                  return;
+                }
+                entry.$2.text = buvid;
+                setDialogState(() {});
+                SmartDialog.showToast('已填入推荐账号，点击确定保存');
+              },
+              child: const Text('从剪贴板填入'),
+            ),
             TextButton(
               onPressed: Get.back,
               child: Text(
