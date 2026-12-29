@@ -30,6 +30,7 @@ import 'package:PiliPlus/models_new/video/video_play_info/data.dart';
 import 'package:PiliPlus/models_new/video/video_relation/data.dart';
 import 'package:PiliPlus/models_new/video/video_shot/data.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_rcmd_filter.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
@@ -119,10 +120,8 @@ abstract final class VideoHttp {
   }
 
   static bool _filterAppRcmd(dynamic i) {
-    if (i['card_goto'] == 'ad_av' ||
-        i['card_goto'] == 'ad_web_s' ||
-        i['ad_info'] != null ||
-        i['can_play'] != 1) {
+    // 只过滤真正的广告卡；正常稿件可能带占位 ad_info 或缺少 can_play。
+    if (AppRcmdFilter.isAdCard(i) || i['can_play'] == 0) {
       return true;
     }
     if (i['args'] != null &&
@@ -216,8 +215,12 @@ abstract final class VideoHttp {
     return 'wifi';
   }
 
-  static final String _feedSessionId =
-      Utils.random.nextInt(0xFFFFFFFF).toRadixString(16).padLeft(8, '0');
+  // 官方 Foundation 在每次进程启动时生成新的随机 session_id 并写入
+  // foundation:session_id（供当前进程所有请求使用），并非跨启动固定值。
+  static final String _feedSessionId = Utils.random
+      .nextInt(0xFFFFFFFF)
+      .toRadixString(16)
+      .padLeft(8, '0');
 
   static bool _feedFirstRequest = true;
 
@@ -267,7 +270,8 @@ abstract final class VideoHttp {
       // mw9 的 Retrofit 查询参数
       'idx': idx,
       'pull': flush == 8 ? 'false' : 'true',
-      'login_event': recommendAccount.isLogin ? 2 : 1,
+      // 官方取自 BiliAccounts 的全局登录状态，不是推荐账号的登录状态。
+      'login_event': Accounts.main.isLogin ? 2 : 1,
       'open_event': openEvent,
       'flush': flush,
       'interest_id': 0,
@@ -324,7 +328,7 @@ abstract final class VideoHttp {
           'env': 'prod',
           'app-key': 'android64',
           'User-Agent': userAgent,
-          'x-bili-trace-id': Constants.traceId,
+          'x-bili-trace-id': IdUtils.genTraceId(),
           'x-bili-aurora-eid': '',
           'x-bili-aurora-zone': '',
           'bili-http-engine': 'cronet',
