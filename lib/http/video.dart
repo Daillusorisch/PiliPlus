@@ -31,6 +31,7 @@ import 'package:PiliPlus/models_new/video/video_relation/data.dart';
 import 'package:PiliPlus/models_new/video/video_shot/data.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_rcmd_filter.dart';
+import 'package:PiliPlus/utils/app_rcmd_parser.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
@@ -342,16 +343,23 @@ abstract final class VideoHttp {
     );
     if (res.data['code'] == 0) {
       _feedFirstRequest = false;
+      final data = res.data['data'];
+      final items = data is Map ? data['items'] : null;
+      if (items is! List) {
+        return const Error('推荐流返回数据异常');
+      }
       final list = <RcmdVideoItemAppModel>[];
       int? pageTopIdx;
-      for (final i in res.data['data']['items']) {
+      for (final i in items) {
+        if (i is! Map) continue;
         final rawIdx = i['idx'];
         if (pageTopIdx == null && rawIdx != null) {
           pageTopIdx = rawIdx is int ? rawIdx : int.tryParse('$rawIdx');
         }
         // 屏蔽推广和拉黑用户
         if (_filterAppRcmd(i)) continue;
-        final videoItem = RcmdVideoItemAppModel.fromJson(i);
+        final videoItem = AppRcmdParser.tryParse(i);
+        if (videoItem == null) continue;
         if (!RecommendFilter.filterWithExempt(videoItem)) {
           list.add(videoItem);
         }

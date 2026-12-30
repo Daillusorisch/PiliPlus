@@ -6,6 +6,8 @@ import 'package:PiliPlus/pages/common/common_controller.dart'
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/utils.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 class RcmdController extends CommonListController with RefreshImplMixin {
   late bool enableSaveLastData = Pref.enableSaveLastData;
@@ -55,8 +57,7 @@ class RcmdController extends CommonListController with RefreshImplMixin {
       flush: _appFlush,
     );
     if (_appFlush != 8) {
-      if (res case Success(:final response)
-          when response != null && response.isNotEmpty) {
+      if (res case Success(:final response) when response.isNotEmpty) {
         _appIdx = response.first.topIdx ?? response.first.idx ?? _appIdx;
       }
     }
@@ -64,15 +65,25 @@ class RcmdController extends CommonListController with RefreshImplMixin {
   }
 
   @override
-  Future<void> queryData([bool isRefresh = true]) {
+  Future<void> queryData([bool isRefresh = true]) async {
     if (!isRefresh && rcmdSource == RcmdSource.app) {
       _appFlush = 8;
     }
-    return super.queryData(isRefresh);
+    try {
+      await super.queryData(isRefresh);
+    } catch (e, s) {
+      if (isRefresh) {
+        loadingState.value = Error(e.toString());
+      }
+      Utils.reportError(e, s);
+    }
   }
 
   @override
   bool handleError(String? errMsg) {
+    if (enableSaveLastData) {
+      SmartDialog.showToast(errMsg ?? '推荐加载失败，请稍后重试');
+    }
     return enableSaveLastData;
   }
 

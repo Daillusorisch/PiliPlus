@@ -91,14 +91,23 @@ abstract final class IdUtils {
   }
 
   // https://github.com/SocialSisterYi/bilibili-API-collect/blob/master/grpc_api/readme.md#x-bili-trace-id-生成算法
+  static String _randomHex(int length) {
+    const chars = '0123456789abcdef';
+    final buffer = StringBuffer();
+    for (var i = 0; i < length; i++) {
+      buffer.write(chars[Utils.random.nextInt(16)]);
+    }
+    return buffer.toString();
+  }
+
   static String genTraceId() {
-    final randomTraceId = StringBuffer(Utils.generateRandomString(24));
+    final randomTraceId = StringBuffer(_randomHex(24));
 
     final ts = (DateTime.now().millisecondsSinceEpoch ~/ 1000) >> 8;
 
     randomTraceId
       ..write((ts & 0xFFFFFF).toRadixString(16).padLeft(6, '0'))
-      ..write(Utils.generateRandomString(2));
+      ..write(_randomHex(2));
 
     return '${randomTraceId.toString()}:${randomTraceId.toString().substring(16, 32)}:0:0';
   }
